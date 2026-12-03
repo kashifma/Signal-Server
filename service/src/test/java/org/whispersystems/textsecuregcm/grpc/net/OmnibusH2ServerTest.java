@@ -1,5 +1,8 @@
 package org.whispersystems.textsecuregcm.grpc.net;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import java.util.function.Predicate;
+import java.net.SocketAddress;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -203,6 +206,26 @@ class OmnibusH2ServerTest {
     final Channel h2Connection = connectToOmnibus(server, proxyMessage);
     final String xForwardedFor = sendRequestThroughOmnibus(h2Connection, "/forwarded-for");
     assertEquals(expectedSource, xForwardedFor);
+  }
+
+  @Test
+  void proxyHeaderFromUntrustedPeerRejected() {
+    // The client claims to be 127.0.0.123, but it is not a trusted load balancer
+    final HAProxyMessage proxyMessage = new HAProxyMessage(HAProxyProtocolVersion.V2, HAProxyCommand.PROXY,
+        HAProxyProxiedProtocol.TCP4, "127.0.0.123", "127.0.0.2", 1234, 5678);
+
+    assertThrows(Exception.class, () -> {
+      final OmnibusH2Server server = omnibusServer().trustedProxy(_ -> false).start();
+      CompletableFuture.supplyAsync(() ->
+              sendRequestThroughOmnibus(connectToOmnibus(server, proxyMessage), "/forwarded-for"))
+          .get(5, TimeUnit.SECONDS);
+    }, "a PROXY header from an untrusted peer must not be accepted");
+  }
+
+  @Test
+  void untrustedPeerWithoutProxyHeaderUsesSocketAddress() throws Exception {
+    final OmnibusH2Server server = omnibusServer().trustedProxy(_ -> false).start();
+    assertEquals("127.0.0.1", sendRequestThroughOmnibus(connectToOmnibus(server), "/forwarded-for"));
   }
 
   @CartesianTest
@@ -744,6 +767,8 @@ class OmnibusH2ServerTest {
     private final Map<String, BackendServerBuilder> routes = new HashMap<>();
     private BackendServerBuilder defaultBackend = backendServer();
     private Duration idleTimeout = Duration.ofMinutes(1);
+    // Tests connect over loopback and some deliberately send PROXY protocol headers, so trust every peer by default
+    private Predicate<SocketAddress> trustedProxy = _ -> true;
     private boolean pooled = true;
     private EventLoopGroup nioEventLoopGroup = OmnibusH2ServerTest.nioEventLoopGroup;
     private EventLoopGroup localEventLoopGroup = OmnibusH2ServerTest.localEventLoopGroup;
@@ -763,6 +788,12 @@ class OmnibusH2ServerTest {
     /// Defaults to 1 minute
     OmnibusServerBuilder idleTimeout(final Duration idleTimeout) {
       this.idleTimeout = idleTimeout;
+      return this;
+    }
+
+    /// Which peers may send a PROXY protocol header. Defaults to every peer.
+    OmnibusServerBuilder trustedProxy(final Predicate<SocketAddress> trustedProxy) {
+      this.trustedProxy = trustedProxy;
       return this;
     }
 
@@ -793,7 +824,8 @@ class OmnibusH2ServerTest {
           new InetSocketAddress("127.0.0.1", 0),
           router,
           dynamicConfiguration::get,
-          idleTimeout);
+          idleTimeout,
+          trustedProxy);
       server.start();
       omnibusH2ServersToShutDown.add(server);
       return server;

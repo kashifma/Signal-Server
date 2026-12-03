@@ -528,6 +528,10 @@ idlePrimaryDeviceReminder:
 grpc:
   port: 50051
   websocketPort: 8080
+  # Load balancers allowed to send a PROXY protocol header with the client's real address (CIDR blocks or single
+  # addresses). Leave empty unless the server sits behind such a load balancer on a private network; a PROXY header
+  # from any other peer is rejected.
+  trustedProxyCidrs: []
 
 asnTable:
   s3Region: a-region

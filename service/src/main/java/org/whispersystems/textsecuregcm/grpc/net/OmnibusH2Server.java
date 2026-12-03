@@ -41,6 +41,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import org.slf4j.Logger;
@@ -69,6 +70,7 @@ public class OmnibusH2Server implements Managed {
   private final Duration idleTimeout;
   private final EventLoopGroup nioEventLoopGroup;
   private final SocketAddress bindAddress;
+  private final Predicate<SocketAddress> trustedProxy;
 
   private Channel serverChannel;
 
@@ -81,14 +83,18 @@ public class OmnibusH2Server implements Managed {
   /// @param router                How the server should select backends based on request paths
   /// @param configurationSupplier Dynamic configuration supplier
   /// @param idleTimeout           How long to wait since the last data was received from the client before terminating TCP connections
+  /// @param trustedProxy          True for peers (load balancers) allowed to send a PROXY protocol header; a PROXY header
+  ///                              from any other peer is treated as ordinary (invalid) traffic
   public OmnibusH2Server(
       final @Nullable Mapping<String, SslContext> sslContextBySni,
       final EventLoopGroup nioEventLoopGroup,
       final SocketAddress bindAddress,
       final OmnibusRouter router,
       final Supplier<DynamicOmnibusConfiguration> configurationSupplier,
-      final Duration idleTimeout) {
+      final Duration idleTimeout,
+      final Predicate<SocketAddress> trustedProxy) {
     this.sslContextBySni = sslContextBySni;
+    this.trustedProxy = trustedProxy;
     this.configurationSupplier = configurationSupplier;
     this.nioEventLoopGroup = nioEventLoopGroup;
     this.bindAddress = bindAddress;
@@ -118,7 +124,10 @@ public class OmnibusH2Server implements Managed {
               }
             });
             ch.pipeline().addLast(CONNECT_COUNTER);
-            ch.pipeline().addLast(new ProxyProtocolHandler());
+            if (trustedProxy.test(ch.remoteAddress())) {
+              // Only a trusted load balancer may tell us the client's address; anyone else could claim any address
+              ch.pipeline().addLast(new ProxyProtocolHandler());
+            }
             ch.pipeline().addLast(new ProxyMessageAttributeSetterHandler());
             if (sslContextBySni == null) {
               // Defer setting up the H2 pipeline until the channel is active, so we know we can immediately write
