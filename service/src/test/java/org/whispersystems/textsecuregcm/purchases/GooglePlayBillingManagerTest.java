@@ -25,6 +25,7 @@ import com.google.api.services.androidpublisher.model.OfferDetails;
 import com.google.api.services.androidpublisher.model.ProductLineItem;
 import com.google.api.services.androidpublisher.model.ProductOfferDetails;
 import com.google.api.services.androidpublisher.model.ProductPurchaseV2;
+import com.google.api.services.androidpublisher.model.TestPurchaseContext;
 import com.google.api.services.androidpublisher.model.PurchaseStateContext;
 import com.google.api.services.androidpublisher.model.SubscriptionPurchaseLineItem;
 import com.google.api.services.androidpublisher.model.SubscriptionPurchaseV2;
@@ -323,6 +324,20 @@ class GooglePlayBillingManagerTest {
         consumptionState == GooglePlayBillingManager.ConsumptionState.YET_TO_BE_CONSUMED;
 
     verify(consume, times(expectConsume ? 1 : 0)).execute();
+  }
+
+  @Test
+  public void claimOneTimePurchaseTestPurchaseIsSandbox() throws Exception {
+    final ProductPurchaseV2 testPurchase = productPurchase(
+        GooglePlayBillingManager.PurchaseState.PURCHASED.apiString(),
+        GooglePlayBillingManager.ConsumptionState.CONSUMED.apiString(),
+        Instant.EPOCH.plus(Duration.ofDays(3)),
+        ONE_TIME_PRODUCT_ID)
+        .setTestPurchaseContext(new TestPurchaseContext().setFopType("TEST"));
+    when(getProductPurchase.execute()).thenReturn(testPurchase);
+
+    final PaymentDetails details = googlePlayBillingManager.claimOneTimePurchase(PURCHASE_TOKEN);
+    assertThat(details.level()).isEqualTo(ReceiptLevel.LOGIN_SANDBOX);
   }
 
   public static Stream<Arguments> getPaymentDetailsErrors() {

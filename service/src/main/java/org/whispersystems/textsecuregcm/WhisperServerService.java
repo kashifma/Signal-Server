@@ -1175,7 +1175,7 @@ public class WhisperServerService extends Application<WhisperServerConfiguration
             new CallQualitySurveyGrpcService(callQualitySurveyManager, rateLimiters),
             new KeysAnonymousGrpcService(accountsManager, keysManager, groupZkSecretParams, Clock.systemUTC()),
             new KeyTransparencyGrpcService(rateLimiters, keyTransparencyServiceClient),
-            new LoginPurchaseGrpcService(loginPurchaseManager, dynamicConfigurationManager),
+            new LoginPurchaseGrpcService(loginPurchaseManager, dynamicConfigurationManager, rateLimiters),
             new ProfileAnonymousGrpcService(accountsManager, profilesManager, profileBadgeConverter, profileCdnPolicyGenerator,
                 config.getCdnConfiguration().baseUrl(), chatGenericZkSecretParams, groupZkSecretParams, rateLimiters, clock),
             new MessagesAnonymousGrpcService(accountsManager, rateLimiters, messageSender, groupSendTokenUtil, messageByteLimitCardinalityEstimator, spamChecker, Clock.systemUTC()),

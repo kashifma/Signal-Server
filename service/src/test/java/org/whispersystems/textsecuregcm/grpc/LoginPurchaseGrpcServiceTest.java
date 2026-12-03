@@ -11,11 +11,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
+import java.time.Duration;
 import java.util.stream.Stream;
 import io.grpc.Status;
 import org.junit.jupiter.api.Test;
@@ -38,6 +41,8 @@ import org.signal.libsignal.zkgroup.receipts.ServerZkReceiptOperations;
 import org.whispersystems.textsecuregcm.configuration.dynamic.DynamicConfiguration;
 import org.whispersystems.textsecuregcm.configuration.dynamic.DynamicLoginPurchaseConfiguration;
 import org.whispersystems.textsecuregcm.controllers.RateLimitExceededException;
+import org.whispersystems.textsecuregcm.limits.RateLimiter;
+import org.whispersystems.textsecuregcm.limits.RateLimiters;
 import org.whispersystems.textsecuregcm.storage.DynamicConfigurationManager;
 import org.whispersystems.textsecuregcm.purchases.ChargeFailure;
 import org.whispersystems.textsecuregcm.purchases.LoginPurchaseManager;
@@ -69,12 +74,29 @@ class LoginPurchaseGrpcServiceTest extends
   @Mock
   private DynamicConfiguration dynamicConfiguration;
 
+  @Mock
+  private RateLimiter rateLimiter;
+
   @Override
   protected LoginPurchaseGrpcService createServiceBeforeEachTest() {
     when(dynamicConfigurationManager.getConfiguration()).thenReturn(dynamicConfiguration);
     when(dynamicConfiguration.getLoginPurchaseConfiguration())
         .thenReturn(new DynamicLoginPurchaseConfiguration(true));
-    return new LoginPurchaseGrpcService(loginPurchaseManager, dynamicConfigurationManager);
+    final RateLimiters rateLimiters = mock(RateLimiters.class);
+    when(rateLimiters.getLoginPurchaseReceiptLimiter()).thenReturn(rateLimiter);
+    return new LoginPurchaseGrpcService(loginPurchaseManager, dynamicConfigurationManager, rateLimiters);
+  }
+
+  @Test
+  void createReceiptCredentialRateLimitedByIp() throws Exception {
+    final Duration retryAfter = Duration.ofSeconds(30);
+    // The mock request attributes interceptor reports 127.0.0.1 as the remote address by default
+    doThrow(new RateLimitExceededException(retryAfter)).when(rateLimiter).validate("127.0.0.1");
+
+    //noinspection ResultOfMethodCallIgnored
+    GrpcTestUtils.assertRateLimitExceeded(retryAfter,
+        () -> unauthenticatedServiceStub().createLoginReceiptCredential(createRequest(receiptContext())),
+        loginPurchaseManager);
   }
 
   private static ReceiptCredentialRequestContext receiptContext() {

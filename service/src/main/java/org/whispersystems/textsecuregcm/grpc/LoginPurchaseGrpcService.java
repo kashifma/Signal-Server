@@ -17,6 +17,7 @@ import org.signal.libsignal.zkgroup.receipts.ReceiptCredentialRequest;
 import org.signal.libsignal.zkgroup.receipts.ReceiptCredentialResponse;
 import org.whispersystems.textsecuregcm.configuration.dynamic.DynamicConfiguration;
 import org.whispersystems.textsecuregcm.controllers.RateLimitExceededException;
+import org.whispersystems.textsecuregcm.limits.RateLimiters;
 import org.whispersystems.textsecuregcm.storage.DynamicConfigurationManager;
 import org.whispersystems.textsecuregcm.purchases.LoginPurchaseManager;
 import org.whispersystems.textsecuregcm.purchases.PaymentProvider;
@@ -30,12 +31,15 @@ public class LoginPurchaseGrpcService extends SimpleLoginPurchaseGrpc.LoginPurch
 
   private final LoginPurchaseManager loginPurchaseManager;
   private final DynamicConfigurationManager<DynamicConfiguration> dynamicConfigurationManager;
+  private final RateLimiters rateLimiters;
 
   public LoginPurchaseGrpcService(
       final LoginPurchaseManager loginPurchaseManager,
-      final DynamicConfigurationManager<DynamicConfiguration> dynamicConfigurationManager) {
+      final DynamicConfigurationManager<DynamicConfiguration> dynamicConfigurationManager,
+      final RateLimiters rateLimiters) {
     this.loginPurchaseManager = loginPurchaseManager;
     this.dynamicConfigurationManager = dynamicConfigurationManager;
+    this.rateLimiters = rateLimiters;
   }
 
   @Override
@@ -45,6 +49,9 @@ public class LoginPurchaseGrpcService extends SimpleLoginPurchaseGrpc.LoginPurch
     if (!dynamicConfigurationManager.getConfiguration().getLoginPurchaseConfiguration().enabled()) {
       throw GrpcExceptions.invalidArguments("method not allowed");
     }
+
+    // Each call may query the payment provider's API, whose quota is shared by all users
+    RateLimitUtil.rateLimitByRemoteAddress(rateLimiters.getLoginPurchaseReceiptLimiter());
 
     final PaymentProvider paymentProvider = PaymentProvider.fromProto(request.getProcessor())
         .orElseThrow(() -> GrpcExceptions.fieldViolation("payment_provider", "Unrecognized payment provider"));

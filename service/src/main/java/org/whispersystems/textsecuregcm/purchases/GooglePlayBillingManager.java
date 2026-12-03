@@ -338,7 +338,12 @@ public class GooglePlayBillingManager implements SubscriptionPaymentProcessor, O
 
     final ProductLineItem lineItem = getLineItem(productPurchaseV2);
     final String productId = lineItem.getProductId();
-    final ReceiptLevel level = productIdToLevel(productId);
+    ReceiptLevel level = productIdToLevel(productId);
+    if (level == ReceiptLevel.LOGIN && productPurchaseV2.getTestPurchaseContext() != null) {
+      // Play test purchases (e.g. by license testers) cost nothing, so like App Store sandbox purchases they only get
+      // the restricted sandbox entitlement rather than a full login
+      level = ReceiptLevel.LOGIN_SANDBOX;
+    }
     final Instant purchaseTime = parseTimestamp(productPurchaseV2.getPurchaseCompletionTime())
         .orElseThrow(() -> new IOException("Invalid purchase time"));
 
