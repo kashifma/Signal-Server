@@ -8,6 +8,7 @@ import com.google.common.annotations.VisibleForTesting;
 import io.netty.handler.ssl.ApplicationProtocolConfig;
 import io.netty.handler.ssl.ApplicationProtocolNames;
 import io.netty.handler.ssl.OpenSsl;
+import io.netty.handler.ssl.OpenSslContextOption;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslProvider;
@@ -38,6 +39,14 @@ import org.slf4j.LoggerFactory;
 public class SniMapper {
 
   private static final Logger logger = LoggerFactory.getLogger(SniMapper.class);
+
+  /// TLS 1.3 key exchange groups offered when terminating TLS with OpenSSL/BoringSSL, most preferred first. The hybrid
+  /// post-quantum group X25519MLKEM768 (ML-KEM-768 combined with X25519) protects session keys against "harvest now,
+  /// decrypt later" attacks; it stays secure as long as either component is unbroken. Classical groups remain as a
+  /// fallback for clients that do not yet support it. (The JDK provider on JDK 27+ already prefers X25519MLKEM768 by
+  /// default.)
+  @VisibleForTesting
+  static final String[] OPENSSL_KEY_EXCHANGE_GROUPS = {"X25519MLKEM768", "x25519", "secp256r1", "secp384r1"};
 
   private SniMapper() {
   }
@@ -100,7 +109,14 @@ public class SniMapper {
   private static SslContext buildSslContext(final KeyManagerFactory kmf, final SslProvider sslProvider)
       throws SSLException {
 
-    return SslContextBuilder.forServer(kmf)
+    final SslContextBuilder builder = SslContextBuilder.forServer(kmf);
+
+    if (sslProvider == SslProvider.OPENSSL) {
+      // Netty's OpenSSL defaults only include classical elliptic-curve groups
+      builder.option(OpenSslContextOption.GROUPS, OPENSSL_KEY_EXCHANGE_GROUPS);
+    }
+
+    return builder
         .sslProvider(sslProvider)
         .applicationProtocolConfig(new ApplicationProtocolConfig(
             ApplicationProtocolConfig.Protocol.ALPN,

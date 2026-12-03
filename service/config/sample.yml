@@ -12,6 +12,14 @@ logging:
       target: stdout
     - type: otlp
 
+server:
+  # The Dropwizard admin interface (metrics, health checks, thread dumps and tasks such as toggling request logging)
+  # has no authentication and by default listens on all interfaces. Keep it reachable from the local host only.
+  adminConnectors:
+    - type: http
+      bindHost: 127.0.0.1
+      port: 8081
+
 tlsKeyStore:
   password: secret://tlsKeyStore.password
 

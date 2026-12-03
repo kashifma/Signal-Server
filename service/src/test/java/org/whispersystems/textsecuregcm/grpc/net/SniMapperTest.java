@@ -204,8 +204,24 @@ class SniMapperTest {
     assertInstanceOf(SSLException.class, executionException.getCause());
   }
 
+  @ParameterizedTest
+  @EnumSource(value = SslProvider.class, names = {"JDK", "OPENSSL"})
+  void postQuantumHybridKeyExchange(final SslProvider sslProvider) throws Exception {
+    startServer(sslProvider);
+
+    // A client that offers only the hybrid post-quantum group can complete a handshake only if the server supports it
+    final X509Certificate serverCert =
+        connectAndGetServerCertificate(FOO_DOMAIN, null, new String[] { "X25519MLKEM768" });
+    assertNotNull(serverCert);
+  }
+
   private X509Certificate connectAndGetServerCertificate(final String sniHostname,
       final String[] signatureSchemes) throws Exception {
+    return connectAndGetServerCertificate(sniHostname, signatureSchemes, null);
+  }
+
+  private X509Certificate connectAndGetServerCertificate(final String sniHostname,
+      final String[] signatureSchemes, final String[] namedGroups) throws Exception {
     final SslContext clientSsl = SslContextBuilder.forClient()
         // the client can always use the JDK provider
         .sslProvider(SslProvider.JDK)
@@ -227,6 +243,9 @@ class SniMapperTest {
             params.setServerNames(List.of(new SNIHostName(sniHostname)));
             if (signatureSchemes != null && signatureSchemes.length != 0) {
               params.setSignatureSchemes(signatureSchemes);
+            }
+            if (namedGroups != null && namedGroups.length != 0) {
+              params.setNamedGroups(namedGroups);
             }
             engine.setSSLParameters(params);
 
